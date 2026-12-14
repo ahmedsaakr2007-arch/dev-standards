@@ -15,3 +15,7 @@ paths = [
 [[allowlists]]
 description = "Documented placeholders in docs and tests"
 regexes = ['''YOUR_[A-Z_]+''', '''example-[a-z0-9]{8,}''', '''xxxx''']
+
+[[allowlists]]
+description = "Smoke-test placeholder secrets used by the CI workflow"
+regexes = ['''ci-smoke-secret-[a-z0-9]+''']
