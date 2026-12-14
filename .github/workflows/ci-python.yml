@@ -48,11 +48,11 @@ jobs:
           python -m pip install --quiet ruff black
           base=https://raw.githubusercontent.com/ahmedsaakr2007-arch/dev-standards/main/python
           if [ "${{ inputs.profile }}" = "legacy" ]; then
-            curl -fsSL -o "$RUNNER_TEMP/ruff.toml" "$base/ruff-legacy.toml"
-            curl -fsSL -o "$RUNNER_TEMP/black.toml" "$base/black-legacy.toml"
+            curl -fsSL -o "$RUNNER_TEMP/ruff.toml" "$base/ruff-legacy.toml?v=${{ github.run_id }}"
+            curl -fsSL -o "$RUNNER_TEMP/black.toml" "$base/black-legacy.toml?v=${{ github.run_id }}"
           else
-            curl -fsSL -o "$RUNNER_TEMP/ruff.toml" "$base/ruff.toml"
-            curl -fsSL -o "$RUNNER_TEMP/black.toml" "$base/black.toml"
+            curl -fsSL -o "$RUNNER_TEMP/ruff.toml" "$base/ruff.toml?v=${{ github.run_id }}"
+            curl -fsSL -o "$RUNNER_TEMP/black.toml" "$base/black.toml?v=${{ github.run_id }}"
           fi
           ruff check --config "$RUNNER_TEMP/ruff.toml" .
           if [ "${{ inputs.format-check }}" = "true" ]; then
@@ -89,7 +89,7 @@ jobs:
           set -eu
           python -m pip install --quiet --upgrade pip
           if [ -f "${{ inputs.requirements }}" ]; then python -m pip install --quiet -r "${{ inputs.requirements }}"; fi
-          curl -fsSL -o "$RUNNER_TEMP/smoke_flask.py" https://raw.githubusercontent.com/ahmedsaakr2007-arch/dev-standards/main/python/smoke_flask.py
+          curl -fsSL -o "$RUNNER_TEMP/smoke_flask.py" https://raw.githubusercontent.com/ahmedsaakr2007-arch/dev-standards/main/python/smoke_flask.py?v=${{ github.run_id }}
           for pair in $(echo "${{ inputs.smoke-env }}" | tr ',' ' '); do
             export "${pair%%=*}=${pair#*=}"
             export "SMOKE_ENV_${pair%%=*}=${pair#*=}"
@@ -123,5 +123,5 @@ jobs:
           set -eu
           version=8.30.1
           curl -sSL "https://github.com/gitleaks/gitleaks/releases/download/v$version/gitleaks_${version}_linux_x64.tar.gz" | tar -xz -C "$RUNNER_TEMP" gitleaks
-          curl -fsSL -o "$RUNNER_TEMP/gitleaks.toml" https://raw.githubusercontent.com/ahmedsaakr2007-arch/dev-standards/main/gitleaks.toml
+          curl -fsSL -o "$RUNNER_TEMP/gitleaks.toml" https://raw.githubusercontent.com/ahmedsaakr2007-arch/dev-standards/main/gitleaks.toml?v=${{ github.run_id }}
           "$RUNNER_TEMP/gitleaks" detect --source . --config "$RUNNER_TEMP/gitleaks.toml" --redact --no-banner --verbose
