@@ -1,0 +1,17 @@
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Generated and vendored files"
+paths = [
+  '''package-lock\.json$''',
+  '''pnpm-lock\.yaml$''',
+  '''yarn\.lock$''',
+  '''.*\.min\.(js|css)$''',
+  '''.*\.(png|jpe?g|gif|webp|ico|woff2?|ttf|mp3|mp4|wav|glb|gltf)$''',
+  '''.*\.(db|sqlite|sqlite3)$''',
+]
+
+[[allowlists]]
+description = "Documented placeholders in docs and tests"
+regexes = ['''YOUR_[A-Z_]+''', '''example-[a-z0-9]{8,}''', '''xxxx''']

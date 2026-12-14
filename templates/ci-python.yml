@@ -1,0 +1,12 @@
+name: CI
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  ci:
+    uses: ahmedsaakr2007-arch/dev-standards/.github/workflows/ci-python.yml@main
+    with:
+      profile: legacy
+      format-check: false

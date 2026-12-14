@@ -1,0 +1,121 @@
+name: python
+on:
+  workflow_call:
+    inputs:
+      python-version:
+        type: string
+        default: "3.12"
+      profile:
+        description: strict for new projects, legacy for existing ones
+        type: string
+        default: legacy
+      requirements:
+        type: string
+        default: requirements.txt
+      test-command:
+        type: string
+        default: python -m pytest -q
+      run-tests:
+        type: boolean
+        default: true
+      run-smoke:
+        type: boolean
+        default: true
+      format-check:
+        type: boolean
+        default: false
+      smoke-env:
+        description: KEY=VALUE pairs exported before the smoke test, comma separated
+        type: string
+        default: ""
+permissions:
+  contents: read
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ inputs.python-version }}
+      - name: ruff
+        run: |
+          set -eu
+          python -m pip install --quiet ruff black
+          base=https://raw.githubusercontent.com/ahmedsaakr2007-arch/dev-standards/main/python
+          if [ "${{ inputs.profile }}" = "legacy" ]; then
+            curl -fsSL -o "$RUNNER_TEMP/ruff.toml" "$base/ruff-legacy.toml"
+            curl -fsSL -o "$RUNNER_TEMP/black.toml" "$base/black-legacy.toml"
+          else
+            curl -fsSL -o "$RUNNER_TEMP/ruff.toml" "$base/ruff.toml"
+            curl -fsSL -o "$RUNNER_TEMP/black.toml" "$base/black.toml"
+          fi
+          ruff check --config "$RUNNER_TEMP/ruff.toml" .
+          if [ "${{ inputs.format-check }}" = "true" ]; then
+            black --check --diff --config "$RUNNER_TEMP/black.toml" .
+          fi
+  tests:
+    if: ${{ inputs.run-tests }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ inputs.python-version }}
+      - name: install
+        run: |
+          set -eu
+          python -m pip install --quiet --upgrade pip
+          if [ -f "${{ inputs.requirements }}" ]; then python -m pip install --quiet -r "${{ inputs.requirements }}"; fi
+          python -m pip install --quiet pytest
+      - name: test
+        env:
+          SMOKE_ENV: ${{ inputs.smoke-env }}
+        run: ${{ inputs.test-command }}
+  smoke:
+    if: ${{ inputs.run-smoke }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ inputs.python-version }}
+      - name: boot and hit the pages
+        run: |
+          set -eu
+          python -m pip install --quiet --upgrade pip
+          if [ -f "${{ inputs.requirements }}" ]; then python -m pip install --quiet -r "${{ inputs.requirements }}"; fi
+          curl -fsSL -o "$RUNNER_TEMP/smoke_flask.py" https://raw.githubusercontent.com/ahmedsaakr2007-arch/dev-standards/main/python/smoke_flask.py
+          for pair in $(echo "${{ inputs.smoke-env }}" | tr ',' ' '); do
+            export "SMOKE_ENV_${pair%%=*}=${pair#*=}"
+          done
+          python "$RUNNER_TEMP/smoke_flask.py"
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ inputs.python-version }}
+      - name: dependency audit
+        run: |
+          set -eu
+          python -m pip install --quiet pip-audit
+          if [ -f "${{ inputs.requirements }}" ]; then
+            pip-audit --strict -r "${{ inputs.requirements }}"
+          else
+            pip-audit --strict
+          fi
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: gitleaks
+        run: |
+          set -eu
+          version=8.30.1
+          curl -sSL "https://github.com/gitleaks/gitleaks/releases/download/v$version/gitleaks_${version}_linux_x64.tar.gz" | tar -xz -C "$RUNNER_TEMP" gitleaks
+          curl -fsSL -o "$RUNNER_TEMP/gitleaks.toml" https://raw.githubusercontent.com/ahmedsaakr2007-arch/dev-standards/main/gitleaks.toml
+          "$RUNNER_TEMP/gitleaks" detect --source . --config "$RUNNER_TEMP/gitleaks.toml" --redact --no-banner --verbose

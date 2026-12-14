@@ -1,0 +1,13 @@
+name: CI
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  ci:
+    uses: ahmedsaakr2007-arch/dev-standards/.github/workflows/ci-static.yml@main
+    with:
+      entry: index.html
+      run-node-checks: true
+      format-check: false
