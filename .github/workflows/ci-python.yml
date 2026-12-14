@@ -28,6 +28,10 @@ on:
         description: KEY=VALUE pairs exported before the smoke test, comma separated
         type: string
         default: ""
+      setup-command:
+        description: command that prepares the app before the smoke test, such as creating the database
+        type: string
+        default: ""
 permissions:
   contents: read
 jobs:
@@ -87,8 +91,10 @@ jobs:
           if [ -f "${{ inputs.requirements }}" ]; then python -m pip install --quiet -r "${{ inputs.requirements }}"; fi
           curl -fsSL -o "$RUNNER_TEMP/smoke_flask.py" https://raw.githubusercontent.com/ahmedsaakr2007-arch/dev-standards/main/python/smoke_flask.py
           for pair in $(echo "${{ inputs.smoke-env }}" | tr ',' ' '); do
+            export "${pair%%=*}=${pair#*=}"
             export "SMOKE_ENV_${pair%%=*}=${pair#*=}"
           done
+          if [ -n "${{ inputs.setup-command }}" ]; then ${{ inputs.setup-command }}; fi
           python "$RUNNER_TEMP/smoke_flask.py"
   audit:
     runs-on: ubuntu-latest
