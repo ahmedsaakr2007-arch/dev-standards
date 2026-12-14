@@ -57,7 +57,15 @@ const check = async (path) => {
 const refs = (html) =>
   [...html.matchAll(/(?:href|src)\s*=\s*["']([^"'#]+)["']/g)]
     .map((m) => m[1].trim())
-    .filter((p) => p && !p.startsWith("data:") && !p.startsWith("mailto:") && !p.startsWith("tel:"));
+    .filter(
+      (p) =>
+        p &&
+        !p.startsWith("data:") &&
+        !p.startsWith("mailto:") &&
+        !p.startsWith("tel:") &&
+        !p.includes("${") &&
+        !p.includes("{{"),
+    );
 
 const entryHtml = await check(`/${entry}`);
 if (!entryHtml) {
