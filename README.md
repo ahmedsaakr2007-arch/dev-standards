@@ -2,13 +2,14 @@
 
 Shared lint, test and CI setup for Ahmed's projects. The rules live here once, and every project calls them, so a change here reaches all of them.
 
-## The five gates
+## The six gates
 
 1. **Linter and formatter.** ESLint and Prettier for JS/TS, ruff and black for Python. One shared config, so a new project starts compliant.
 2. **Automated tests before delivery.** Unit tests for the logic, plus a smoke test that boots the app or serves the site and checks the real pages answer.
 3. **CI on every push.** GitHub Actions runs lint, tests, dependency audit and secret scanning. Any failure fails the build. Nothing is a warning.
 4. **Staging and rollback.** A second copy to look at before it reaches users, and a written path back. See [docs/staging-and-rollback.md](docs/staging-and-rollback.md).
 5. **Error tracking.** Free tier only, so a problem surfaces before the client reports it. See the same doc.
+6. **Encryption.** Passwords hashed with Argon2id, sensitive fields encrypted with AES-256-GCM, keys out of the database, TLS only. One standard, one module to copy, one test that proves it. See [docs/crypto-standard.md](docs/crypto-standard.md) and `python/crypto_std.py`.
 
 ## Adopting it in a project
 
@@ -16,6 +17,7 @@ Shared lint, test and CI setup for Ahmed's projects. The rules live here once, a
 2. Copy the config the project needs to its root: `js/eslint.config.mjs`, `js/.prettierrc.json`, `python/ruff.toml`, `python/black.toml`.
 3. Add the dev dependencies to `package.json` (JS) or `requirements-dev.txt` (Python).
 4. Push. The first run tells you what is already clean and what needs a decision.
+5. For anything holding a password or personal data, copy `python/crypto_std.py` and follow [docs/crypto-standard.md](docs/crypto-standard.md), including its three tests.
 
 ## Profiles
 
