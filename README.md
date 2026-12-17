@@ -8,7 +8,7 @@ Shared lint, test and CI setup for Ahmed's projects. The rules live here once, a
 2. **Automated tests before delivery.** Unit tests for the logic, plus a smoke test that boots the app or serves the site and checks the real pages answer.
 3. **CI on every push.** GitHub Actions runs lint, tests, dependency audit and secret scanning. Any failure fails the build. Nothing is a warning.
 4. **Staging and rollback.** A second copy to look at before it reaches users, and a written path back. See [docs/staging-and-rollback.md](docs/staging-and-rollback.md).
-5. **Error tracking.** Free tier only, so a problem surfaces before the client reports it. See the same doc.
+5. **Error tracking.** Free tier only, so a problem surfaces before the client reports it, and nothing that identifies a person goes with it: DSN in the host's environment, no bodies, no cookies, no local variables, no message. One real error seen in the dashboard with its stack trace before delivery counts as proof. See [docs/error-tracking.md](docs/error-tracking.md) and `python/observability.py`.
 6. **Encryption.** Passwords hashed with Argon2id, sensitive fields encrypted with AES-256-GCM, keys out of the database, TLS only. One standard, one module to copy, one test that proves it. See [docs/crypto-standard.md](docs/crypto-standard.md) and `python/crypto_std.py`.
 
 ## Adopting it in a project
@@ -18,6 +18,7 @@ Shared lint, test and CI setup for Ahmed's projects. The rules live here once, a
 3. Add the dev dependencies to `package.json` (JS) or `requirements-dev.txt` (Python).
 4. Push. The first run tells you what is already clean and what needs a decision.
 5. For anything holding a password or personal data, copy `python/crypto_std.py` and follow [docs/crypto-standard.md](docs/crypto-standard.md), including its three tests.
+6. Copy `python/observability.py`, call `observability.init_app(app)`, put the DSN in the host's environment and follow [docs/error-tracking.md](docs/error-tracking.md).
 
 ## Profiles
 
