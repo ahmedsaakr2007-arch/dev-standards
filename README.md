@@ -41,3 +41,4 @@ Shared lint, test and CI setup for Ahmed's projects. The rules live here once, a
 - No heavy tests against a live third-party server without its owner's consent.
 - Free tooling and free tiers only.
 - No comments in application code, as Ahmed asked.
+- Known maintenance that will break later, written down with its date: [docs/known-maintenance.md](docs/known-maintenance.md).
