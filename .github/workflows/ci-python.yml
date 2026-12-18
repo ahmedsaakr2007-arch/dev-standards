@@ -94,7 +94,8 @@ jobs:
             export "${pair%%=*}=${pair#*=}"
             export "SMOKE_ENV_${pair%%=*}=${pair#*=}"
           done
-          if [ -n "${{ inputs.setup-command }}" ]; then ${{ inputs.setup-command }}; fi
+          setup_cmd='${{ inputs.setup-command }}'
+          if [ -n "$setup_cmd" ]; then eval "$setup_cmd"; fi
           python "$RUNNER_TEMP/smoke_flask.py"
   audit:
     runs-on: ubuntu-latest
