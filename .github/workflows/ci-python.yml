@@ -108,10 +108,23 @@ jobs:
         run: |
           set -eu
           python -m pip install --quiet pip-audit
+          ignore=""
+          allow=".github/audit-allowlist.txt"
+          if [ -f "$allow" ]; then
+            review=$(sed -n 's/^# review-by: *//p' "$allow" | head -1)
+            count=$(grep -vE '^[[:space:]]*(#|$)' "$allow" | wc -l)
+            echo "audit allowlist: $count advisories, review by ${review:-unset}"
+            if [ -n "$review" ] && [ "$(date -u +%Y-%m-%d)" \> "$review" ]; then
+              echo "::error::the audit allowlist passed its review date ($review). Empty it, or extend it with a reason and a new date."
+              exit 1
+            fi
+            ignore=$(grep -vE '^[[:space:]]*(#|$)' "$allow" | sed 's/[[:space:]].*$//' | sed 's/^/--ignore-vuln /' | tr '\n' ' ')
+          fi
+          fail() { echo "::error::dependency audit failed on $(python -V 2>&1). A fix may need a newer Python, not a different pin: check .github/audit-allowlist.txt and the runtime version before repinning anything."; exit 1; }
           if [ -f "${{ inputs.requirements }}" ]; then
-            pip-audit --strict -r "${{ inputs.requirements }}"
+            pip-audit --strict $ignore -r "${{ inputs.requirements }}" || fail
           else
-            pip-audit --strict
+            pip-audit --strict $ignore || fail
           fi
   secrets:
     runs-on: ubuntu-latest
