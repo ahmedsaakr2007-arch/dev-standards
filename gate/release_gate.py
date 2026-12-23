@@ -10,6 +10,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -19,6 +20,8 @@ from pathlib import Path
 ROOT = Path.cwd()
 DEFAULT_FORBID = ["*.db", "*.sqlite", "*.sqlite3", "instance/", ".env"]
 DEFAULT_TIMEOUT = 25
+CONFIRMATIONS = 2
+CONFIRM_GAP_SECONDS = 60
 
 
 def log(message):
@@ -62,7 +65,7 @@ def assert_clean_checkout(patterns):
 
 def fetch(url, timeout=DEFAULT_TIMEOUT):
     request = urllib.request.Request(
-        url, headers={"User-Agent": "instinct-release-gate", "Cache-Control": "no-cache"}
+        url, headers={"User-Agent": "instinct-release-gate", "Cache-Control": "no-cache", "Pragma": "no-cache"}
     )
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
@@ -101,43 +104,43 @@ def verify_all(pages, get):
     return failures
 
 
-def boot_python(config, tmp, env):
+def boot_wsgi(config, tmp, env):
     for key, value in (config.get("env") or {}).items():
         env[key] = fill(value, tmp)
         os.environ[key] = env[key]
     entrypoint = config.get("entrypoint")
+    modules = [entrypoint] if entrypoint else ["app", "server", "main", "wsgi"]
     app = None
-    if entrypoint:
-        module = importlib.import_module(entrypoint)
-        app = getattr(module, "app", None) or getattr(module, "application", None)
-    else:
-        for name in ("app", "flask_app", "server", "main", "wsgi"):
-            try:
-                module = importlib.import_module(name)
-            except ImportError:
-                continue
-            factory = getattr(module, "create_app", None)
-            app = factory() if callable(factory) else getattr(module, "app", None) or getattr(module, "application", None)
-            if app is not None:
-                break
+    for name in modules:
+        try:
+            module = importlib.import_module(name)
+        except ImportError:
+            if entrypoint:
+                raise
+            continue
+        factory = getattr(module, "create_app", None)
+        app = factory() if callable(factory) else getattr(module, "app", None) or getattr(module, "application", None)
+        if app is not None:
+            break
     if app is None:
-        raise SystemExit("release-gate: no Flask app found to boot")
+        raise SystemExit("release-gate: no WSGI app found to boot")
     log(f"booted {entrypoint or 'the app'} from a clean checkout")
     return app
 
 
-def flask_getter(app):
-    client = app.test_client()
+def serve_wsgi(app, port):
+    from wsgiref.simple_server import WSGIRequestHandler, make_server
 
-    def get(path):
-        response = client.get(path, base_url="https://release-gate.invalid", follow_redirects=False)
-        return response.status_code, response.content_type or "", response.get_data(as_text=True), path
+    class Quiet(WSGIRequestHandler):
+        def log_message(self, *args):
+            pass
 
-    return get
+    server = make_server("127.0.0.1", port, app, handler_class=Quiet)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
 
 
-def static_getter(config, tmp):
-    port = int(os.environ.get("RELEASE_GATE_PORT", "5099"))
+def serve_static(config, tmp, port):
     directory = fill(config.get("dir", "."), tmp)
     server = subprocess.Popen(
         [sys.executable, "-m", "http.server", str(port), "--directory", directory],
@@ -145,12 +148,7 @@ def static_getter(config, tmp):
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
-    time.sleep(2)
-
-    def get(path):
-        return fetch(f"http://127.0.0.1:{port}{path}")
-
-    return get, server
+    return server
 
 
 def premerge(config):
@@ -161,10 +159,11 @@ def premerge(config):
         env.setdefault("PYTHONUNBUFFERED", "1")
         run_commands(config.get("install"), tmp, env)
         run_commands(config.get("setup"), tmp, env)
+        port = int(os.environ.get("RELEASE_GATE_PORT", "5099"))
         if config.get("runtime", "python") == "python":
             sys.path.insert(0, str(ROOT))
             try:
-                app = boot_python(config, tmp, env)
+                app = boot_wsgi(config, tmp, env)
             except SystemExit:
                 raise
             except Exception as error:
@@ -172,14 +171,21 @@ def premerge(config):
                     f"release-gate: the deployment entrypoint failed to start from a clean checkout: "
                     f"{type(error).__name__}: {error}"
                 )
-            get = flask_getter(app)
+            server = serve_wsgi(app, port)
         else:
-            get, server = static_getter(config, tmp)
+            server = serve_static(config, tmp, port)
+        time.sleep(2)
+
+        def get(path):
+            return fetch(f"http://127.0.0.1:{port}{path}")
+
         try:
             failures = verify_all(config["pages"], get)
         finally:
-            if server is not None:
+            if hasattr(server, "terminate"):
                 server.terminate()
+            else:
+                server.shutdown()
     if failures:
         raise SystemExit(f"release-gate: the clean checkout does not serve the site: {sorted(failures)}")
     log("pre-merge gate: a clean checkout serves the storefront and the read-only page")
@@ -213,16 +219,34 @@ def live(config, wait_seconds, sha, settle):
     if settle and not config.get("stamp"):
         log(f"settling {settle}s before the first live check")
         time.sleep(min(settle, wait_seconds))
+    failing_rounds = 0
+    first_failure_at = 0.0
     attempt = 0
     while True:
         attempt += 1
         log(f"live check {attempt}: {url}")
-        failures = verify_all(config["pages"], lambda path: fetch(url + path))
+
+        def get(path):
+            if config.get("cache_buster", True):
+                joiner = "&" if "?" in path else "?"
+                return fetch(f"{url}{path}{joiner}release-gate={time.time_ns()}")
+            return fetch(url + path)
+
+        failures = verify_all(config["pages"], get)
         if not failures:
             stamp_check(config, url, sha, failures)
         if not failures:
             log(f"live gate: {url} serves the site")
             return
+        failing_rounds += 1
+        if failing_rounds == 1:
+            first_failure_at = time.time()
+            log("first failed check: a second, independent check has to agree before anything is rolled back")
+        elif failing_rounds >= CONFIRMATIONS and time.time() - first_failure_at >= CONFIRM_GAP_SECONDS:
+            raise SystemExit(
+                f"release-gate: the live site failed {failing_rounds} independent checks "
+                f"{int(time.time() - first_failure_at)}s apart: {sorted(failures)}"
+            )
         if time.time() >= deadline:
             raise SystemExit(f"release-gate: the live site is not healthy: {sorted(failures)}")
         time.sleep(15)
@@ -232,7 +256,7 @@ def main():
     parser = argparse.ArgumentParser(description="release gate")
     parser.add_argument("mode", choices=["premerge", "live"])
     parser.add_argument("--config", default=".release-gate.json")
-    parser.add_argument("--wait", type=int, default=300, help="seconds to keep checking the live site")
+    parser.add_argument("--wait", type=int, default=420, help="seconds to keep checking the live site")
     parser.add_argument("--settle", type=int, default=60, help="seconds to let a deploy land before the first check")
     parser.add_argument("--sha", default="", help="commit the live site should be serving")
     args = parser.parse_args()
