@@ -12,6 +12,7 @@ import sys
 import tempfile
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -79,7 +80,8 @@ def check_page(page, get):
         problems.append(f"HTTP {status} (expected {expected})")
     if page.get("html", True) and "html" not in content_type.lower():
         problems.append(f"content-type {content_type or 'missing'} (expected HTML)")
-    if final_url.rstrip("/") != path.rstrip("/") and not page.get("allow_redirect"):
+    final_path = urllib.parse.urlsplit(final_url).path or "/"
+    if final_path.rstrip("/") != path.rstrip("/") and not page.get("allow_redirect"):
         problems.append(f"redirected to {final_url}")
     missing = [marker for marker in page.get("contains", []) if marker not in body]
     if missing:
