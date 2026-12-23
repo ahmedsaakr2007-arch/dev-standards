@@ -1,0 +1,127 @@
+name: release gate
+
+on:
+  workflow_call:
+    inputs:
+      config:
+        description: path to the gate config in the calling repository
+        type: string
+        default: .release-gate.json
+      live-wait-seconds:
+        description: how long to keep checking the live URL
+        type: number
+        default: 300
+      settle-seconds:
+        description: how long to let a deploy land before the first live check, for a property with no release stamp
+        type: number
+        default: 60
+      rollback:
+        description: revert the push automatically when the live site fails
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+  issues: write
+
+jobs:
+  pre-merge:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: fetch the gate
+        run: |
+          set -eu
+          curl -fsSL -o "$RUNNER_TEMP/release_gate.py" "https://raw.githubusercontent.com/ahmedsaakr2007-arch/dev-standards/main/gate/release_gate.py?v=${{ github.run_id }}"
+      - name: a clean checkout with no database must serve the site
+        run: python "$RUNNER_TEMP/release_gate.py" premerge --config "${{ inputs.config }}"
+
+  live:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: fetch the gate
+        run: |
+          set -eu
+          curl -fsSL -o "$RUNNER_TEMP/release_gate.py" "https://raw.githubusercontent.com/ahmedsaakr2007-arch/dev-standards/main/gate/release_gate.py?v=${{ github.run_id }}"
+      - name: verify the live URL
+        id: verify
+        continue-on-error: true
+        run: |
+          python "$RUNNER_TEMP/release_gate.py" live \
+            --config "${{ inputs.config }}" \
+            --wait "${{ inputs.live-wait-seconds }}" \
+            --settle "${{ inputs.settle-seconds }}" \
+            --sha "${{ github.sha }}"
+      - name: roll back the deploy
+        id: rollback
+        if: steps.verify.outcome == 'failure' && inputs.rollback
+        run: |
+          set -eu
+          git config user.name "release gate"
+          git config user.email "release-gate@users.noreply.github.com"
+          if git log -1 --format=%B | grep -q '\[release-gate rollback\]'; then
+            echo "::error::the head commit is already a release gate rollback, so nothing was reverted. The site needs a person."
+            exit 0
+          fi
+          if ! git revert --no-edit -m 1 HEAD; then
+            git revert --no-edit HEAD
+          fi
+          {
+            git log -1 --format=%B
+            echo
+            echo "[release-gate rollback]"
+          } > "$RUNNER_TEMP/rollback-message"
+          git commit --amend --no-edit -F "$RUNNER_TEMP/rollback-message"
+          git push origin HEAD:main
+          echo "reverted ${{ github.sha }} on main"
+      - name: check the site is healthy again
+        id: recover
+        if: steps.rollback.outcome == 'success'
+        continue-on-error: true
+        run: |
+          python "$RUNNER_TEMP/release_gate.py" live \
+            --config "${{ inputs.config }}" \
+            --wait 420 \
+            --settle 90
+      - name: record the failure
+        if: steps.verify.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ROLLBACK: ${{ steps.rollback.outcome }}
+          RECOVER: ${{ steps.recover.outcome }}
+        run: |
+          set -eu
+          if [ "$RECOVER" = "success" ]; then
+            state="Rolled back automatically; the site is healthy again."
+          elif [ "$ROLLBACK" = "success" ]; then
+            state="Rolled back, but the site is still not healthy. Someone needs to look now."
+          else
+            state="No rollback was possible. The site may be down."
+          fi
+          {
+            echo "The release gate found ${{ github.repository }} unhealthy on the live URL after a push."
+            echo
+            echo "- commit: ${{ github.sha }}"
+            echo "- run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+            echo "- live URL: see .release-gate.json"
+            echo "- state: $state"
+          } > "$RUNNER_TEMP/issue-body"
+          gh issue create \
+            --title "Release gate failed on ${{ github.repository }} (${{ github.sha }})" \
+            --body-file "$RUNNER_TEMP/issue-body" || echo "::warning::could not open an issue"
+      - name: fail the run
+        if: steps.verify.outcome == 'failure'
+        run: exit 1
