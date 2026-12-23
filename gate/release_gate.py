@@ -74,7 +74,7 @@ def fetch(url, timeout=DEFAULT_TIMEOUT):
         return error.code, error.headers.get("Content-Type", ""), error.read().decode("utf-8", "replace"), url
 
 
-def check_page(page, get):
+def check_page(page, get, base=""):
     path = page["path"]
     status, content_type, body, final_url = get(path)
     expected = page.get("status", 200)
@@ -83,8 +83,8 @@ def check_page(page, get):
         problems.append(f"HTTP {status} (expected {expected})")
     if page.get("html", True) and "html" not in content_type.lower():
         problems.append(f"content-type {content_type or 'missing'} (expected HTML)")
-    final_path = urllib.parse.urlsplit(final_url).path or "/"
-    if final_path.rstrip("/") != path.rstrip("/") and not page.get("allow_redirect"):
+    final_path = (urllib.parse.urlsplit(final_url).path or "/").rstrip("/")
+    if final_path != (base + path).rstrip("/") and not page.get("allow_redirect"):
         problems.append(f"redirected to {final_url}")
     missing = [marker for marker in page.get("contains", []) if marker not in body]
     if missing:
@@ -92,10 +92,10 @@ def check_page(page, get):
     return problems
 
 
-def verify_all(pages, get):
+def verify_all(pages, get, base=""):
     failures = {}
     for page in pages:
-        problems = check_page(page, get)
+        problems = check_page(page, get, base)
         if problems:
             failures[page["path"]] = problems
             log(f"FAIL {page['path']}: {'; '.join(problems)}")
@@ -232,7 +232,7 @@ def live(config, wait_seconds, sha, settle):
                 return fetch(f"{url}{path}{joiner}release-gate={time.time_ns()}")
             return fetch(url + path)
 
-        failures = verify_all(config["pages"], get)
+        failures = verify_all(config["pages"], get, urllib.parse.urlsplit(url).path.rstrip("/"))
         if not failures:
             stamp_check(config, url, sha, failures)
         if not failures:
