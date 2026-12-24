@@ -54,12 +54,15 @@ const check = async (path) => {
   return res.ok ? res.text() : null;
 };
 
+/* only a real href/src counts: data-src, data-href and the like are flags,
+   not URLs. A bare number ("1") is a flag value too, not a path. */
 const refs = (html) =>
-  [...html.matchAll(/(?:href|src)\s*=\s*["']([^"'#]+)["']/g)]
+  [...html.matchAll(/(?<![\w-])(?:href|src)\s*=\s*["']([^"'#]+)["']/g)]
     .map((m) => m[1].trim())
     .filter(
       (p) =>
         p &&
+        !/^\d+$/.test(p) &&
         !p.startsWith("data:") &&
         !p.startsWith("mailto:") &&
         !p.startsWith("tel:") &&
