@@ -79,7 +79,12 @@ if (!entryHtml) {
     if (/^https?:/.test(ref)) continue;
     await check(ref);
   }
-  const linked = [...entryHtml.matchAll(/href\s*=\s*["']([^"'#]+\.html)["']/g)].map((m) => m[1]);
+  /* Only this checkout's own pages. A link to another host is someone else's page, and its
+     relative links belong to that host: fetching it here and then resolving its refs against
+     this local server reports pages that exist as missing. Skipping it is not dead code. */
+  const linked = [...entryHtml.matchAll(/href\s*=\s*["']([^"'#]+\.html)["']/g)]
+    .map((m) => m[1])
+    .filter((p) => !/^https?:/i.test(p));
   for (const page of linked) {
     const html = await check(page);
     if (html) {
