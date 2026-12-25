@@ -24,6 +24,10 @@ permissions:
   contents: write
   issues: write
 
+concurrency:
+  group: release-gate-${{ github.repository }}
+  cancel-in-progress: false
+
 jobs:
   pre-merge:
     if: github.event_name == 'pull_request'
@@ -71,6 +75,12 @@ jobs:
           set -eu
           git config user.name "release gate"
           git config user.email "release-gate@users.noreply.github.com"
+          git fetch --force --tags origin
+          CURRENT=$(git rev-parse -q --verify 'refs/tags/known-good^{commit}' || true)
+          if [ -n "$CURRENT" ] && ! git merge-base --is-ancestor "$CURRENT" "${{ github.sha }}"; then
+            echo "not moving known-good: $(git rev-parse --short "$CURRENT") is not an ancestor of ${{ github.sha }}, so an older run finished late. The tag stays where it is."
+            exit 0
+          fi
           git tag -f known-good "${{ github.sha }}"
           git push --force origin refs/tags/known-good
           echo "the last known good is now $(git rev-parse --short ${{ github.sha }})"
