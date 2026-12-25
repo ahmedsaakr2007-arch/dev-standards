@@ -1,0 +1,27 @@
+name: static assets
+
+on:
+  workflow_call:
+    inputs:
+      directory:
+        type: string
+        default: "."
+      entry:
+        type: string
+        default: index.html
+permissions:
+  contents: read
+jobs:
+  assets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: every asset the page and its scripts reference must answer
+        run: |
+          set -eu
+          curl -fsSL -o "$RUNNER_TEMP/check-assets.mjs" "https://raw.githubusercontent.com/ahmedsaakr2007-arch/dev-standards/main/js/check-assets.mjs?v=${{ github.run_id }}"
+          node "$RUNNER_TEMP/check-assets.mjs" "${{ inputs.directory }}" "${{ inputs.entry }}"
