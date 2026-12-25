@@ -1,0 +1,52 @@
+name: python boot
+
+on:
+  workflow_call:
+    inputs:
+      python-version:
+        type: string
+        default: "3.12"
+      requirements:
+        type: string
+        default: requirements.txt
+      start:
+        description: command that starts the app; it gets the port in $PORT
+        type: string
+        default: python app.py
+      path:
+        type: string
+        default: /
+      contains:
+        description: comma separated markers the page must contain
+        type: string
+        default: "<"
+      forbid:
+        description: comma separated globs a clean checkout must not carry
+        type: string
+        default: "*.db,*.sqlite,*.sqlite3,instance/,.env"
+permissions:
+  contents: read
+jobs:
+  boot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ inputs.python-version }}
+      - name: install
+        run: |
+          set -eu
+          python -m pip install --quiet --upgrade pip
+          if [ -f "${{ inputs.requirements }}" ]; then python -m pip install --quiet -r "${{ inputs.requirements }}"; fi
+      - name: a clean checkout with no database must serve the page and its assets
+        run: |
+          set -eu
+          curl -fsSL -o "$RUNNER_TEMP/boot_check.py" "https://raw.githubusercontent.com/ahmedsaakr2007-arch/dev-standards/main/python/boot_check.py?v=${{ github.run_id }}"
+          python "$RUNNER_TEMP/boot_check.py" \
+            --start "${{ inputs.start }}" \
+            --path "${{ inputs.path }}" \
+            --contains "${{ inputs.contains }}" \
+            --forbid "${{ inputs.forbid }}" \
+            --assets
