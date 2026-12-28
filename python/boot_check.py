@@ -136,6 +136,7 @@ def main() -> int:
     parser.add_argument("--wait", type=int, default=90, help="seconds to wait for the port")
     parser.add_argument("--port-env", default="PORT", help="environment variable the app reads its port from")
     parser.add_argument("--assets", action="store_true", help="also require every asset the page references to answer 200")
+    parser.add_argument("--ready-window", type=float, default=60.0, help="seconds to keep retrying the page before calling a non-200 a failure")
     args = parser.parse_args()
 
     assert_clean_checkout([p for p in args.forbid.split(",") if p])
@@ -157,17 +158,34 @@ def main() -> int:
     try:
         wait_for_port(port, args.wait, proc)
         url = f"http://127.0.0.1:{port}{args.path}"
-        try:
-            with urllib.request.urlopen(url, timeout=30) as response:
-                status = response.status
-                content_type = response.headers.get("Content-Type", "")
-                body = response.read().decode("utf-8", "replace")
-        except urllib.error.HTTPError as error:
-            fail(f"{args.path} answered HTTP {error.code}")
-        except Exception as error:
-            fail(f"{args.path} did not answer: {type(error).__name__}: {error}")
-        if status != 200:
-            fail(f"{args.path} answered HTTP {status}")
+        # A cold checkout seeds its database on the first request and can answer 503
+        # while it does. Retry inside a bounded window and print what each attempt got,
+        # so a genuinely slow start shows its timing instead of failing on the first hit.
+        deadline = time.time() + args.ready_window
+        attempt = 0
+        while True:
+            attempt += 1
+            started = time.time()
+            try:
+                with urllib.request.urlopen(url, timeout=30) as response:
+                    status = response.status
+                    content_type = response.headers.get("Content-Type", "")
+                    body = response.read().decode("utf-8", "replace")
+                detail = ""
+            except urllib.error.HTTPError as error:
+                status, content_type, body = error.code, error.headers.get("Content-Type", ""), ""
+                detail = f"HTTP {error.code}"
+            except Exception as error:
+                status, content_type, body = 0, "", ""
+                detail = f"{type(error).__name__}: {error}"
+            took = time.time() - started
+            if status == 200:
+                print(f"boot check: {args.path} answered 200 on attempt {attempt} after {took:.1f}s", flush=True)
+                break
+            print(f"boot check: attempt {attempt} got {detail or 'no answer'} after {took:.1f}s", flush=True)
+            if time.time() >= deadline:
+                fail(f"{args.path} still not 200 after {attempt} attempt(s) in {args.ready_window:.0f}s ({detail or 'no answer'})")
+            time.sleep(2)
         if "html" not in content_type.lower():
             fail(f"{args.path} answered {content_type or 'no content type'}, not HTML")
         missing = [m for m in [x for x in args.contains.split(",") if x] if m not in body]
