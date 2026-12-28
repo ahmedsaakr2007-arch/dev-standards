@@ -44,30 +44,9 @@ jobs:
         run: |
           set -eu
           curl -fsSL -o "$RUNNER_TEMP/boot_check.py" "https://raw.githubusercontent.com/ahmedsaakr2007-arch/dev-standards/main/python/boot_check.py?v=${{ github.run_id }}"
-          # A cold checkout seeds its database on the first request and can answer 503
-          # while it does, so a single request at startup is a coin toss. Retry inside a
-          # bounded window, print how long each attempt took, and fail only when the
-          # window is spent. One minute by default; a project that genuinely needs longer
-          # sets READY_WINDOW_SECONDS in its own workflow.
-          window="${READY_WINDOW_SECONDS:-60}"
-          deadline=$(( $(date +%s) + window ))
-          attempt=1
-          while : ; do
-            started=$(date +%s)
-            if python "$RUNNER_TEMP/boot_check.py" \
-              --start "${{ inputs.start }}" \
-              --path "${{ inputs.path }}" \
-              --contains "${{ inputs.contains }}" \
-              --forbid "${{ inputs.forbid }}" \
-              --assets; then
-              echo "boot check passed on attempt $attempt after $(( $(date +%s) - started ))s"
-              exit 0
-            fi
-            echo "boot check attempt $attempt failed after $(( $(date +%s) - started ))s"
-            if [ "$(date +%s)" -ge "$deadline" ]; then
-              echo "boot check did not pass inside ${window}s"
-              exit 1
-            fi
-            attempt=$(( attempt + 1 ))
-            sleep 5
-          done
+          python "$RUNNER_TEMP/boot_check.py" \
+            --start "${{ inputs.start }}" \
+            --path "${{ inputs.path }}" \
+            --contains "${{ inputs.contains }}" \
+            --forbid "${{ inputs.forbid }}" \
+            --assets
