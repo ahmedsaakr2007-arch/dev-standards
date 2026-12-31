@@ -19,3 +19,14 @@ regexes = ['''YOUR_[A-Z_]+''', '''example-[a-z0-9]{8,}''', '''xxxx''']
 [[allowlists]]
 description = "Smoke-test placeholder secrets used by the CI workflow"
 regexes = ['''ci-smoke-secret-[a-z0-9]+''']
+
+[[allowlists]]
+description = "localStorage key names in the landing-samples demo stores, flagged as generic-api-key"
+paths = [
+  '''dough-darlings/assets/js/i18n\.js$''',
+  '''food-beyond/assets/js/i18n\.js$''',
+  '''honey-donut/assets/js/i18n\.js$''',
+  '''honey-donut/assets/js/ui\.js$''',
+  '''dody-donuts/assets/js/i18n\.js$''',
+]
+regexes = ['''["'](doughdarlings|food-beyond|honeydonut|dodydonuts)_(lang|settings|fav)_v1["']''']
