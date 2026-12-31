@@ -24,6 +24,7 @@ regexes = ['''ci-smoke-secret-[a-z0-9]+''']
 description = "localStorage key names in the landing-samples demo stores, flagged as generic-api-key"
 paths = [
   '''dough-darlings/assets/js/i18n\.js$''',
+  '''dough-darlings/assets/js/ui\.js$''',
   '''food-beyond/assets/js/i18n\.js$''',
   '''honey-donut/assets/js/i18n\.js$''',
   '''honey-donut/assets/js/ui\.js$''',
